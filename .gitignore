@@ -1,0 +1,35 @@
+.DS_Store
+~$*
+
+# Keep course material and papers out of the (public) repo
+*.pdf
+*.xlsx
+reference/
+
+# Local Python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+
+# Artifacts stay local, never in git
+*.h5
+*.d3
+experiment/artifacts/
+
+# Local notes and Claude instructions, not in the repo
+CLAUDE.md
+*.pages
+
+# Third-party reference code (read-only, not ours)
+source code/
+
+# Experiment outputs stay local
+*.pt
+*.npz
+datasets/
+checkpoints/
+
+# Report and references stay local
+report/
+*.bib
