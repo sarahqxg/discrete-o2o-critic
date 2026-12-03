@@ -33,3 +33,9 @@ checkpoints/
 # Report and references stay local
 report/
 *.bib
+
+# Session diary (local notes)
+diary/
+
+# Run outputs (checkpoints, logs, datasets)
+code/runs/
