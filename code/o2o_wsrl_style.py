@@ -9,7 +9,8 @@ epsilon 0.1, no updates) into an EMPTY online buffer, then fine-tunes the same Q
 Reference: https://github.com/sarahqxg/wsrl, finetune.py: default `offline_data_ratio = 0.0` with
 `online_sampling_method = "mixed"` (offline data never enters the buffer, lines 279-285 and 345-354),
 warm-up with no updates (lines 338-342); never overridden by the WSRL launch scripts.
-WSRL's UTD 4, Q-ensemble and layer norm are backbone choices and are NOT adopted (shared backbone).
+WSRL's UTD 4 and Q-ensemble are backbone choices and are NOT adopted. Its layer norm is in the shared
+backbone for every arm (ddqn_shared.LAYER_NORM, decided 2026-12-06).
 
 Everything else (loop, budgets, evaluation, logging) is the shared run_o2o() in ddqn_shared.py.
 Output: code/runs/o2o/wsrl_style/<env>/<dataset>/seed_<n>/

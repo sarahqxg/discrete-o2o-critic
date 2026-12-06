@@ -39,6 +39,13 @@ GRADIENT_STEPS = 4                # ... with 4 gradient steps (Zoo gradient_step
 HIDDEN_UNITS = (256, 256)         # MLP hidden layers
 MAX_GRAD_NORM = 10.0              # gradient clipping (SB3 DQN default)
 HUBER_DELTA = 1.0                 # Huber / smooth L1 threshold (SB3 DQN default)
+# LayerNorm after each hidden Linear (before ReLU) in pure offline and all O2O arms (decided
+# 2026-12-06): without it the offline CQL critic diverged on LunarLander medium (20/20 seeds) and
+# medium-replay; a LayerNorm-only ablation kept Q in range on all 5 LL datasets (diary 2026-12-06).
+# WSRL's critic also uses layer norm. Pure online (the dataset behaviour policies) stays WITHOUT it,
+# so the existing checkpoints and datasets are unchanged.
+LAYER_NORM = True                 # pure offline + O2O
+PURE_ONLINE_LAYER_NORM = False    # pure online and its checkpoints (dataset behaviour policies)
 
 # --- Exploration ------------------------------------------------------------------------
 PURE_ONLINE_EPSILON_START = 1.0   # pure online: linear decay ...
@@ -114,14 +121,18 @@ class QNetwork(nn.Module):
     """Q(s, .): maps a batch of states to one Q-value per discrete action.
 
     LunarLander: 8 -> 256 -> 256 -> 4      Acrobot: 6 -> 256 -> 256 -> 3
+    With layer_norm=True each hidden layer is Linear -> LayerNorm -> ReLU.
     """
 
-    def __init__(self, observation_size, num_actions, hidden_units=HIDDEN_UNITS):
+    def __init__(self, observation_size, num_actions, hidden_units=HIDDEN_UNITS,
+                 layer_norm=LAYER_NORM):
         super().__init__()
         layers = []
         input_size = observation_size
         for hidden_size in hidden_units:
             layers.append(nn.Linear(input_size, hidden_size))
+            if layer_norm:
+                layers.append(nn.LayerNorm(hidden_size))
             layers.append(nn.ReLU())
             input_size = hidden_size
         # Output layer has no activation: Q-values can be any real number.
@@ -132,10 +143,10 @@ class QNetwork(nn.Module):
         return self.layers(observations)
 
 
-def build_q_networks(observation_size, num_actions):
+def build_q_networks(observation_size, num_actions, layer_norm=LAYER_NORM):
     """Return (Q-network, target network, Adam optimizer); the target starts as an exact copy."""
-    q_network = QNetwork(observation_size, num_actions).to(DEVICE)
-    target_network = QNetwork(observation_size, num_actions).to(DEVICE)
+    q_network = QNetwork(observation_size, num_actions, layer_norm=layer_norm).to(DEVICE)
+    target_network = QNetwork(observation_size, num_actions, layer_norm=layer_norm).to(DEVICE)
     target_network.load_state_dict(q_network.state_dict())
     optimizer = torch.optim.Adam(q_network.parameters(), lr=LEARNING_RATE)
     return q_network, target_network, optimizer
@@ -401,9 +412,9 @@ def save_q_checkpoint(q_network, folder, env_step):
     torch.save(q_network.state_dict(), os.path.join(folder, f"q_step_{env_step:07d}.pt"))
 
 
-def load_q_network(path, observation_size, num_actions):
-    """Rebuild a QNetwork from saved weights."""
-    q_network = QNetwork(observation_size, num_actions).to(DEVICE)
+def load_q_network(path, observation_size, num_actions, layer_norm=PURE_ONLINE_LAYER_NORM):
+    """Rebuild a QNetwork from saved weights (default: a pure-online checkpoint, no LayerNorm)."""
+    q_network = QNetwork(observation_size, num_actions, layer_norm=layer_norm).to(DEVICE)
     q_network.load_state_dict(torch.load(path, map_location=DEVICE))
     q_network.eval()
     return q_network

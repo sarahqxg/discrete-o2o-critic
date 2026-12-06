@@ -70,7 +70,8 @@ def train_one_seed(env_name, seed, max_env_steps, output_root, extra_checkpoint_
     threshold = shared.ENV_THRESHOLDS[env_name]
     eval_seed = seed + shared.EVAL_SEED_OFFSET
 
-    q_network, target_network, optimizer = shared.build_q_networks(observation_size, num_actions)
+    q_network, target_network, optimizer = shared.build_q_networks(
+        observation_size, num_actions, layer_norm=shared.PURE_ONLINE_LAYER_NORM)
     replay_buffer = shared.ReplayBuffer(shared.REPLAY_BUFFER_SIZE, observation_size)
     transition_log = shared.TransitionLog(os.path.join(folder, "transitions"))
     episode_logger = shared.CsvLogger(os.path.join(folder, "train_episodes.csv"))

@@ -6,6 +6,8 @@ then evaluate the frozen greedy policy. Comparison candidate for the O2O arms.
 
     Loss      = Huber Double DQN TD loss + CQL_ALPHA * mean(logsumexp_a Q(s,a) - Q(s,a_data))
     CQL_ALPHA = 1.0 for every dataset and env (Kumar et al. 2020, discrete setting; d3rlpy default)
+    Network   = MLP [256, 256] with LayerNorm (ddqn_shared.LAYER_NORM; without it the critic diverged
+                on LunarLander medium / medium-replay, see CLAUDE.md section 2)
     Backbone  = shared Zoo settings (lr 6.3e-4, batch 128, clip 10); the target network is copied
                 every 250 GRADIENT steps (there are no env steps offline).
 
