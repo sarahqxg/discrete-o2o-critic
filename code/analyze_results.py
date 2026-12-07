@@ -28,8 +28,15 @@ Missing runs (e.g. while the sweep is still running) are skipped with a warning.
 Output: code/runs/analysis/
     per_run_metrics.csv, summary_by_arm.csv, t_tests.csv, baselines.csv, figures/*.png
 
+Wind experiment (--wind-power P, LunarLander only, decided 2026-12-07): reads runs/o2o_wind_<P>/,
+normalizes with runs/wind_reference_<P>/ (compute_wind_reference_returns.py), pure online from
+runs/pure_online_wind_<P>/ (if it exists), and uses as the "pure offline" reference the calm offline model
+evaluated in wind (= the O2O step-0 eval, identical for every arm). Datasets without runs are skipped.
+Output: code/runs/analysis_wind_<P>/
+
 Run:
     python analyze_results.py
+    python analyze_results.py --wind-power 15
 """
 
 import glob
@@ -67,6 +74,11 @@ BOOTSTRAP_SEED = 0
 
 ROOT = shared.ARTIFACT_ROOT
 OUT = os.path.join(ROOT, "analysis")
+# Folders under ROOT; main() switches them for --wind.
+WIND = False
+O2O_DIR = "o2o"
+REFERENCE_DIR = "datasets"
+PURE_ONLINE_DIR = "pure_online"
 
 
 # ======================================================================================
@@ -74,7 +86,7 @@ OUT = os.path.join(ROOT, "analysis")
 # ======================================================================================
 
 def reference_returns(env_name):
-    with open(os.path.join(ROOT, "datasets", env_name, "reference_returns.json")) as f:
+    with open(os.path.join(ROOT, REFERENCE_DIR, env_name, "reference_returns.json")) as f:
         ref = json.load(f)
     return ref["J_random"], ref["J_expert"]
 
@@ -85,7 +97,7 @@ def normalized(value, env_name):
 
 
 def o2o_folder(arm, env_name, dataset, seed):
-    return os.path.join(ROOT, "o2o", arm, env_name, dataset, f"seed_{seed}")
+    return os.path.join(ROOT, O2O_DIR, arm, env_name, dataset, f"seed_{seed}")
 
 
 def load_o2o_eval(arm, env_name, dataset, seed):
@@ -248,6 +260,11 @@ def baselines():
         for dataset in DATASET_NAMES:
             finals = []
             for seed in SEEDS:
+                if WIND:   # calm offline model evaluated in wind = O2O step-0 eval (same for all arms)
+                    eval_df = load_o2o_eval(ARMS[0], env_name, dataset, seed)
+                    if eval_df is not None:
+                        finals.append(float(eval_df["eval_return_mean"].iloc[0]))
+                    continue
                 path = os.path.join(ROOT, "pure_offline", env_name, dataset, f"seed_{seed}",
                                     "summary.json")
                 if os.path.exists(path):
@@ -260,7 +277,7 @@ def baselines():
                          "normalized_final_mean": normalized(mean, env_name)})
         finals, conv = [], []
         for seed in SEEDS:
-            path = os.path.join(ROOT, "pure_online", env_name, f"seed_{seed}", "summary.json")
+            path = os.path.join(ROOT, PURE_ONLINE_DIR, env_name, f"seed_{seed}", "summary.json")
             if os.path.exists(path):
                 with open(path) as f:
                     summary = json.load(f)
@@ -338,7 +355,7 @@ def plot_curves(column, ylabel, filename, offline_reference=False):
         note = "dotted vertical: end of warm-up"
         if offline_reference:
             note += " · solid grey: solve threshold · dash-dot grey: pure-offline mean"
-        fig.suptitle(f"{env_name}: {ylabel} (mean, 95% bootstrap CI over seeds)", fontsize=11)
+        fig.suptitle(f"{env_name}{' (wind)' if WIND else ''}: {ylabel} (mean, 95% bootstrap CI over seeds)", fontsize=11)
         fig.legend(handles, labels, loc="upper right", fontsize=8, frameon=False)
         fig.text(0.01, 0.01, note, fontsize=7, color=TEXT_SECONDARY)
         fig.tight_layout(rect=(0, 0.03, 0.88, 0.95))
@@ -367,7 +384,7 @@ def plot_final_scores(summary):
         ax.axhline(100, color=TEXT_SECONDARY, linewidth=0.8, linestyle=(0, (2, 2)))
         ax.set_xticks(x, DATASET_NAMES, fontsize=9)
         ax.set_ylabel("normalized final return", fontsize=9, color=TEXT_SECONDARY)
-        ax.set_title(f"{env_name}: final return (0 = random, 100 = expert; mean, 95% bootstrap CI)",
+        ax.set_title(f"{env_name}{' (wind)' if WIND else ''}: final return (0 = random, 100 = expert; mean, 95% bootstrap CI)",
                      fontsize=10)
         ax.legend(fontsize=8, frameon=False, ncol=3, loc="upper center",
                   bbox_to_anchor=(0.5, -0.12))
@@ -382,6 +399,18 @@ def plot_final_scores(summary):
 # ======================================================================================
 
 def main():
+    global WIND, O2O_DIR, REFERENCE_DIR, PURE_ONLINE_DIR, OUT, ENV_NAMES
+    import argparse
+    parser = argparse.ArgumentParser(description="Analyse O2O results.")
+    parser.add_argument("--wind-power", type=float, default=None,
+                        help="analyse the LunarLander wind experiment at this wind level")
+    wind = parser.parse_args().wind_power
+    if wind:
+        tag = shared.wind_tag(wind)
+        WIND, O2O_DIR, REFERENCE_DIR, PURE_ONLINE_DIR = True, f"o2o_{tag}", f"{tag.replace('wind', 'wind_reference')}", f"pure_online_{tag}"
+        OUT, ENV_NAMES = os.path.join(ROOT, f"analysis_{tag}"), ["LunarLander-v3"]
+        DATASET_NAMES[:] = [d for d in DATASET_NAMES        # only datasets run at this level
+                            if os.path.isdir(os.path.join(ROOT, O2O_DIR, ARMS[0], ENV_NAMES[0], d))]
     os.makedirs(os.path.join(OUT, "figures"), exist_ok=True)
     per_run = collect_per_run()
     if per_run.empty:

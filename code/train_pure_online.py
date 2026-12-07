@@ -23,6 +23,7 @@ Run:
     python train_pure_online.py                                  # both envs, seeds 0-4
     python train_pure_online.py --envs Acrobot-v1 --seeds 0
     python train_pure_online.py --max-steps 2000 --tag smoke     # quick smoke test
+    python train_pure_online.py --envs LunarLander-v3 --wind-power 15 --tag pure_online_wind_15
 """
 
 import argparse
@@ -50,7 +51,8 @@ LOG_PERIOD = 5_000                # console progress every this many env steps
 # SECTION 2: ONE RUN
 # ======================================================================================
 
-def train_one_seed(env_name, seed, max_env_steps, output_root, extra_checkpoint_period=None):
+def train_one_seed(env_name, seed, max_env_steps, output_root, extra_checkpoint_period=None,
+                   wind=None):
     """extra_checkpoint_period: also save Q weights every this many env steps (weights only, no
     eval, no RNG use), e.g. 1000 for the dataset seed so the medium checkpoint can be located."""
     folder = os.path.join(output_root, env_name, f"seed_{seed}")
@@ -63,8 +65,8 @@ def train_one_seed(env_name, seed, max_env_steps, output_root, extra_checkpoint_
 
     # --- Setup ---------------------------------------------------------------------------
     shared.seed_everything(seed)
-    env = shared.make_env(env_name)
-    eval_env = shared.make_env(env_name)
+    env = shared.make_env(env_name, wind=wind)
+    eval_env = shared.make_env(env_name, wind=wind)
     observation_size = env.observation_space.shape[0]
     num_actions = env.action_space.n
     threshold = shared.ENV_THRESHOLDS[env_name]
@@ -85,6 +87,9 @@ def train_one_seed(env_name, seed, max_env_steps, output_root, extra_checkpoint_
         "max_env_steps": max_env_steps,
         "convergence_threshold": threshold,
         "extra_checkpoint_period": extra_checkpoint_period,
+        "wind": bool(wind),
+        "wind_power": wind,
+        "turbulence_power": wind * shared.TURBULENCE_PER_WIND if wind else None,
         "torch_version": torch.__version__,
         "shared": shared.shared_config(),
     }
@@ -227,6 +232,9 @@ def main():
                         help="also save Q weights every N env steps (e.g. 1000 for the dataset seed)")
     parser.add_argument("--tag", default="pure_online",
                         help="output folder name under code/runs/ (use e.g. 'smoke' for tests)")
+    parser.add_argument("--wind-power", type=float, default=None,
+                        help="LunarLander with wind of this power (turbulence = power x "
+                             "ddqn_shared.TURBULENCE_PER_WIND)")
     args = parser.parse_args()
 
     # One thread per run: tiny MLPs gain nothing from more, and runs can go in parallel.
@@ -235,7 +243,7 @@ def main():
     for env_name in args.envs:
         for seed in args.seeds:
             train_one_seed(env_name, seed, args.max_steps, output_root,
-                           args.extra_checkpoint_period)
+                           args.extra_checkpoint_period, wind=args.wind_power)
 
 
 if __name__ == "__main__":

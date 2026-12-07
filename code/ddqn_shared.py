@@ -47,6 +47,16 @@ HUBER_DELTA = 1.0                 # Huber / smooth L1 threshold (SB3 DQN default
 LAYER_NORM = True                 # pure offline + O2O
 PURE_ONLINE_LAYER_NORM = False    # pure online and its checkpoints (dataset behaviour policies)
 
+# --- Wind experiment (LunarLander only, opt-in with --wind-power; decided 2026-12-07) -------
+# Gymnasium (gymnasium/envs/box2d/lunar_lander.py): lateral force wind_power * tanh(sin(0.02 t')
+# + sin(0.01 pi t')) and a torque of the same form scaled by turbulence_power, applied only while
+# no leg touches the ground; random phase on every reset. One "wind level" = wind_power, with
+# turbulence_power = wind_power * TURBULENCE_PER_WIND (Gymnasium default pair 15 / 1.5).
+# Levels run: 5, 10, 15 (default), 20 (top of Gymnasium's recommended range). Calm = None.
+WIND_POWER = 15.0                 # Gymnasium default level
+TURBULENCE_PER_WIND = 0.1         # 15 -> 1.5 (default), 5 -> 0.5, 10 -> 1.0, 20 -> 2.0
+WIND_LEVELS = (5.0, 10.0, 15.0, 20.0)
+
 # --- Exploration ------------------------------------------------------------------------
 PURE_ONLINE_EPSILON_START = 1.0   # pure online: linear decay ...
 PURE_ONLINE_EPSILON_END = 0.1     # ... down to this value ...
@@ -103,12 +113,25 @@ def seed_everything(seed):
     torch.manual_seed(seed)
 
 
-def make_env(env_name, render_mode=None):
-    """Create a supported environment with Gymnasium defaults (discrete actions)."""
+def wind_tag(wind_power):
+    """Folder suffix of a wind level, e.g. 15.0 -> 'wind_15'."""
+    return f"wind_{wind_power:g}"
+
+
+def make_env(env_name, render_mode=None, wind=None):
+    """Create a supported environment with Gymnasium defaults (discrete actions).
+    wind = None (calm) or a wind power (LunarLander only): Gymnasium wind with that power and
+    turbulence_power = wind * TURBULENCE_PER_WIND."""
     if env_name not in ENV_THRESHOLDS:
         raise ValueError(f"Unknown environment: {env_name}. Use one of {list(ENV_THRESHOLDS)}")
+    if wind and env_name != "LunarLander-v3":
+        raise ValueError("wind is only available for LunarLander-v3")
     if env_name == "LunarLander-v3":
         # continuous=False gives the 4 discrete actions Double DQN needs (also the default).
+        if wind:
+            return gym.make("LunarLander-v3", continuous=False, render_mode=render_mode,
+                            enable_wind=True, wind_power=float(wind),
+                            turbulence_power=float(wind) * TURBULENCE_PER_WIND)
         return gym.make("LunarLander-v3", continuous=False, render_mode=render_mode)
     return gym.make(env_name, render_mode=render_mode)
 
@@ -522,7 +545,8 @@ class SingleQArm:
                 "optimizer": self.optimizer.state_dict()}
 
 
-def run_o2o(arm, env_name, dataset_name, seed, output_root, offline_root, dataset_root):
+def run_o2o(arm, env_name, dataset_name, seed, output_root, offline_root, dataset_root,
+            wind=None):
     """The ONE online loop used by every arm (warm-up, then fine-tuning).
 
     online steps 1..K       warm-up: the frozen offline policy acts epsilon-greedy (0.1) and fills
@@ -532,6 +556,8 @@ def run_o2o(arm, env_name, dataset_name, seed, output_root, offline_root, datase
                             target copy every 250 env steps, epsilon 0.1
     every 5k steps (and 0)  greedy evaluation of the acting policy (+ Q-estimation error)
     T = O2O_ONLINE_BUDGET[env]; the warm-up counts inside T.
+    wind = a wind power: the online training env AND the eval env have wind (offline model and data
+    stay calm); None = calm.
     Online buffer: REPLAY_BUFFER_SIZE (50k, the shared Zoo value), empty at the start.
     """
     folder = os.path.join(output_root, env_name, dataset_name, f"seed_{seed}")
@@ -549,7 +575,7 @@ def run_o2o(arm, env_name, dataset_name, seed, output_root, offline_root, datase
 
     # --- Setup ---------------------------------------------------------------------------
     seed_everything(seed)
-    env, eval_env = make_env(env_name), make_env(env_name)
+    env, eval_env = make_env(env_name, wind=wind), make_env(env_name, wind=wind)
     observation_size, num_actions = env.observation_space.shape[0], env.action_space.n
     eval_seed = seed + EVAL_SEED_OFFSET
     budget = O2O_ONLINE_BUDGET[env_name]
@@ -566,6 +592,8 @@ def run_o2o(arm, env_name, dataset_name, seed, output_root, offline_root, datase
     save_json({
         "script": arm.name, "env_name": env_name, "dataset": dataset_name, "seed": seed,
         "eval_seed": eval_seed, "online_budget": budget, "warmup_steps": WARMUP_STEPS,
+        "wind": bool(wind), "wind_power": wind,
+        "turbulence_power": wind * TURBULENCE_PER_WIND if wind else None,
         "offline_model": os.path.relpath(offline_path, ARTIFACT_ROOT),
         "dataset_path": os.path.relpath(dataset_path, ARTIFACT_ROOT),
         "arm_settings": {k: v for k, v in vars(arm).items()
@@ -656,13 +684,17 @@ def o2o_main(make_arm, default_tag, description):
     parser.add_argument("--offline-tag", default="pure_offline")
     parser.add_argument("--dataset-tag", default="datasets")
     parser.add_argument("--tag", default=default_tag)
+    parser.add_argument("--wind-power", type=float, default=None,
+                        help="LunarLander online phase with this wind power (turbulence = power x "
+                             f"{TURBULENCE_PER_WIND}); outputs go to runs/o2o_wind_<power>/<tag>/")
     args = parser.parse_args()
 
     torch.set_num_threads(1)
-    output_root = run_folder("o2o", args.tag)
+    output_root = run_folder(f"o2o_{wind_tag(args.wind_power)}" if args.wind_power else "o2o",
+                             args.tag)
     for env_name in args.envs:
         for dataset_name in args.datasets:
             for seed in args.seeds:
                 run_o2o(make_arm(), env_name, dataset_name, seed, output_root,
                         os.path.join(ARTIFACT_ROOT, args.offline_tag),
-                        os.path.join(ARTIFACT_ROOT, args.dataset_tag))
+                        os.path.join(ARTIFACT_ROOT, args.dataset_tag), wind=args.wind_power)
