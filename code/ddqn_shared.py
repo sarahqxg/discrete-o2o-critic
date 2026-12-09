@@ -306,11 +306,13 @@ class TransitionLog:
 # ======================================================================================
 
 def double_dqn_update(q_network, target_network, optimizer, batch, cql_alpha=0.0,
-                      next_actions=None):
+                      next_actions=None, sample_weights=None):
     """One gradient step of Double DQN, with an optional CQL penalty.
 
     Double DQN target:  a' = argmax_a Q(s', a) (online net),  y = r + γ (1 - done) Q_target(s', a')
     `next_actions` lets a caller choose a' itself (OPT-style: argmax of the mixed Q).
+    `sample_weights` (optional, one per transition): TD loss = mean_i w_i * Huber_i (dynamics-weighted
+    arm); None = the plain mean, unchanged for every other arm.
     CQL penalty (offline only): mean( logsumexp_a Q(s, a) - Q(s, a_data) ), weight `cql_alpha`.
     Loss = Huber TD loss + cql_alpha * penalty; gradients clipped to MAX_GRAD_NORM.
 
@@ -330,7 +332,11 @@ def double_dqn_update(q_network, target_network, optimizer, batch, cql_alpha=0.0
         next_q = target_network(next_observations).gather(1, next_actions).squeeze(1)
         targets = rewards + GAMMA * (1.0 - terminals) * next_q
 
-    td_loss = F.huber_loss(q_taken, targets, delta=HUBER_DELTA)
+    if sample_weights is None:
+        td_loss = F.huber_loss(q_taken, targets, delta=HUBER_DELTA)
+    else:
+        weights = torch.as_tensor(sample_weights, dtype=torch.float32, device=DEVICE)
+        td_loss = (weights * F.huber_loss(q_taken, targets, delta=HUBER_DELTA, reduction="none")).mean()
     cql_penalty = (torch.logsumexp(all_q, dim=1) - q_taken).mean()
     loss = td_loss + cql_alpha * cql_penalty if cql_alpha > 0 else td_loss
 
@@ -576,11 +582,15 @@ def run_o2o(arm, env_name, dataset_name, seed, output_root, offline_root, datase
     # --- Setup ---------------------------------------------------------------------------
     seed_everything(seed)
     env, eval_env = make_env(env_name, wind=wind), make_env(env_name, wind=wind)
+    if hasattr(arm, "wrap_env"):            # optional hook (history arm): augment the observation
+        env, eval_env = arm.wrap_env(env), arm.wrap_env(eval_env)
     observation_size, num_actions = env.observation_space.shape[0], env.action_space.n
     eval_seed = seed + EVAL_SEED_OFFSET
     budget = O2O_ONLINE_BUDGET[env_name]
 
     offline_buffer = load_dataset_buffer(dataset_path)
+    if hasattr(arm, "transform_dataset"):   # optional hook (history arm): same augmentation offline
+        offline_buffer = arm.transform_dataset(offline_buffer)
     online_buffer = ReplayBuffer(REPLAY_BUFFER_SIZE, observation_size)
     arm.env_name = env_name
     arm.setup(offline_path, offline_buffer, observation_size, num_actions)
@@ -628,6 +638,8 @@ def run_o2o(arm, env_name, dataset_name, seed, output_root, offline_root, datase
                                        num_actions)
         next_observation, reward, terminated, truncated, _ = env.step(action)
         online_buffer.add(observation, action, reward, next_observation, terminated)
+        if hasattr(arm, "observe_step"):        # optional hook (adaptive-kappa arm): sees every env step
+            arm.observe_step(observation, action, reward, terminated, truncated, online_step)
         episode_return += reward
         episode_length += 1
         observation = next_observation
