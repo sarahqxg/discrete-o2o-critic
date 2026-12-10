@@ -15,14 +15,15 @@ Outputs: code/runs/paper_figures/   (PDF figures, LaTeX tables, CSVs)
 
 Statistics (CLAUDE.md §9): 5 seeds, 95% percentile bootstrap CI over seeds (10,000 resamples, rng seed 0);
 Welch t-tests with Holm-Bonferroni. RQ3 gains are paired by seed (variant seed s and OPT seed s start from the same
-offline model); they are read from runs/robustness_5seed_analysis/ (five_seed.py) and recomputed here.
+offline model); they are recomputed here from the eval.csv files (same numbers as runs/robustness_5seed_analysis/five_seed.py);
+RQ3 also reports a Wilcoxon signed-rank p-value per group (scipy.stats.wilcoxon).
 
 Mean return = area under the greedy eval-return curve / window length (trapezoid over online_step).
 
 Pure online "mean return" in the wind figure: pure online stops at convergence, so a converged run has no evals after
 that step. Its last eval is carried forward to 300k (stated in the figure caption). Non-converged runs reach 500k.
 
-Run:  python make_paper_figures.py
+Run:  python make_paper_figures.py   (from any folder)
 """
 
 import os
@@ -39,9 +40,10 @@ from scipy import stats
 # SECTION 1: PARAMETERS
 # ======================================================================================
 
-RUNS = "runs"
+HERE = os.path.dirname(os.path.abspath(__file__))
+RUNS = os.path.join(HERE, "runs")
 OUT = os.path.join(RUNS, "paper_figures")
-PAPER_FIG_DIR = os.path.join("..", "report", "paper", "figures")
+PAPER_FIG_DIR = os.path.join(HERE, "..", "report", "paper", "figures")
 
 ENVS = ["LunarLander-v3", "Acrobot-v1"]
 ENV_SHORT = {"LunarLander-v3": "LunarLander", "Acrobot-v1": "Acrobot"}
@@ -74,7 +76,7 @@ GROUP_COLOR = {"calm": "#56B4E9", "wind 5–10": "#0072B2", "wind 15–20": "#D5
 N_BOOT = 10_000
 BOOT_SEED = 0
 
-# figure geometry: IEEE column with 2.5 cm margins on A4 ≈ 7.6 cm ≈ 3.0 in; full width ≈ 6.3 in
+# figure geometry (inches); saved with bbox_inches="tight", then scaled to the column / text width in LaTeX
 COL_W = 3.3
 FULL_W = 6.8
 plt.rcParams.update({"font.size": 8, "axes.titlesize": 8, "axes.labelsize": 8, "legend.fontsize": 7,
@@ -354,9 +356,10 @@ def fig_pure_online():
 # SECTION 7: TABLE IV — CALM MEAN RETURN
 # ======================================================================================
 
-def calm_table(windows, filename, caption, label):
+def calm_table(windows, filename, caption, label, envs=ENVS):
+    """Mean-return table; `envs` limits which environments are listed (e.g. only Acrobot for the full window)."""
     rows = []
-    for env in ENVS:
+    for env in envs:
         for dataset in DATASETS:
             values = {arm: np.array([mean_return(*load_eval(eval_csv(arm, env, dataset, s)), windows[env])
                                      for s in SEEDS]) for arm in ARMS}
@@ -376,7 +379,7 @@ def calm_table(windows, filename, caption, label):
              rf"\caption{{{caption}}}\label{{{label}}}",
              r"\begin{tabular}{ll" + "c" * len(ARMS) + "}", r"\toprule",
              "Env & Dataset & " + " & ".join(ARM_SHORT[a] for a in ARMS) + r" \\", r"\midrule"]
-    for env in ENVS:
+    for env in envs:
         for k, dataset in enumerate(DATASETS):
             cells = []
             for arm in ARMS:
@@ -389,7 +392,7 @@ def calm_table(windows, filename, caption, label):
                 cells.append(text)
             env_cell = ENV_SHORT[env] if k == 0 else ""
             lines.append(f"{env_cell} & {dataset} & " + " & ".join(cells) + r" \\")
-        lines.append(r"\midrule" if env != ENVS[-1] else r"\bottomrule")
+        lines.append(r"\midrule" if env != envs[-1] else r"\bottomrule")
     lines += [r"\end{tabular}", r"\end{table*}"]
     with open(os.path.join(OUT, filename + ".tex"), "w") as f:
         f.write("\n".join(lines) + "\n")
@@ -416,7 +419,8 @@ def main():
                r"Calm mean return [95\% CI], 5 seeds. LunarLander: 300k steps; Acrobot: first 75k steps. "
                r"Bold: best arm; $\dagger$: worse than best (Welch, Holm, $p<0.05$).", "tab:calm")
     calm_table(BUDGET, "table_calm_acrobot_full",
-               r"As Table~\ref{tab:calm}, Acrobot over the full 100k steps.", "tab:calm_full")
+               r"As Table~\ref{tab:calm}, Acrobot over the full 100k steps.", "tab:calm_full",
+               envs=[e for e in ENVS if e.startswith("Acrobot")])
     if os.path.isdir(PAPER_FIG_DIR):
         for name in os.listdir(OUT):
             if name.endswith((".pdf", ".tex")):
