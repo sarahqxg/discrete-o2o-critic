@@ -25,7 +25,8 @@ shared discrete-action Double DQN backbone (CLAUDE.md section 8):
                Q_off's next action: see Q_OFF_NEXT_ACTION below.
 Losses are Huber (the shared backbone), not OPT's MSE; targets are hard copies every 250 steps.
 
-Output: code/runs/o2o/opt_style/<env>/<dataset>/seed_<n>/   (eval.csv also logs κ)
+Output: code/runs/o2o/opt_style/<env>/<dataset>/seed_<n>/ (calm) or code/runs/o2o_wind_<P>/opt_style/... (--wind-power P);
+        eval.csv also logs κ
 
 Run:
     python o2o_opt_style.py

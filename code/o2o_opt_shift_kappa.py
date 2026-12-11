@@ -71,9 +71,9 @@ class OPTShiftKappaArm(OPTArm):
         log_ratio = self.gap.c_sas(sas).squeeze(1) - self.gap.c_sa(sa).squeeze(1)
         return max(float(log_ratio.mean()), 0.0)
 
-    def _update_shift(self, online_buffer, first=False):
+    def _update_shift(self, online_buffer):
         kl = self._kl_estimate(online_buffer)
-        self.kl_hat = kl if first else SHIFT_EMA * self.kl_hat + (1 - SHIFT_EMA) * kl
+        self.kl_hat = SHIFT_EMA * self.kl_hat + (1 - SHIFT_EMA) * kl
         self.shift = 1.0 - math.exp(-self.kl_hat)
 
     def kappa(self, online_step):
@@ -96,6 +96,7 @@ class OPTShiftKappaArm(OPTArm):
             losses = self.gap.train_step(self.offline_buffer.sample(shared.BATCH_SIZE),
                                          online_buffer.sample(shared.BATCH_SIZE))
             if step % 500 == 0:
+                # classifier pre-training rows: pretrain_step < 0, pretrain_loss_off = c_sas BCE, pretrain_loss_on = c_sa BCE
                 log.log({"online_step": shared.WARMUP_STEPS, "pretrain_step": -step,
                          "pretrain_loss_off": losses["cls_loss_sas"],
                          "pretrain_loss_on": losses["cls_loss_sa"], "pretrain_weight": float("nan")})

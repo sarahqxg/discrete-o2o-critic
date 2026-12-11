@@ -39,7 +39,6 @@ Run:
     python analyze_results.py --wind-power 15
 """
 
-import glob
 import json
 import os
 

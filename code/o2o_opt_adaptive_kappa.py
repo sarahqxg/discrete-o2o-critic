@@ -38,6 +38,7 @@ Run:
     python o2o_opt_adaptive_kappa.py --kappa-mode error --envs LunarLander-v3 --datasets expert --seeds 0 --wind-power 15
 """
 
+import argparse
 import math
 import os
 import sys
@@ -78,9 +79,6 @@ class OPTAdaptiveKappaArm(OPTArm):
         self.history = []                      # bandit mode: (arm index, raw return) per episode
         self.arm_index = 0
         self.kappa_log = None
-
-    def setup(self, offline_path, offline_buffer, observation_size, num_actions):
-        super().setup(offline_path, offline_buffer, observation_size, num_actions)
 
     # --- κ used everywhere OPT used the schedule ----------------------------------------------
     def acting_q(self, online_step):
@@ -163,11 +161,14 @@ class OPTAdaptiveKappaArm(OPTArm):
 
 
 if __name__ == "__main__":
-    if "--kappa-mode" not in sys.argv:
+    # --kappa-mode is this script's own option; the rest goes to shared.o2o_main
+    mode_parser = argparse.ArgumentParser(add_help=False)
+    mode_parser.add_argument("--kappa-mode", choices=("error", "bandit", "fixed"))
+    known, rest = mode_parser.parse_known_args()
+    if known.kappa_mode is None and not ({"-h", "--help"} & set(rest)):
         raise SystemExit("--kappa-mode error|bandit|fixed is required")
-    i = sys.argv.index("--kappa-mode")
-    mode = sys.argv[i + 1]
-    del sys.argv[i:i + 2]
+    mode = known.kappa_mode or "error"
+    sys.argv = [sys.argv[0]] + rest
 
     def make_arm():
         arm = OPTAdaptiveKappaArm(mode)
@@ -183,12 +184,14 @@ if __name__ == "__main__":
         arm.setup = setup_with_log
         return arm
 
-    # o2o_main builds the output root; repeat its rule here so the arm can find its run folder
-    wind = None
-    if "--wind-power" in sys.argv:
-        wind = float(sys.argv[sys.argv.index("--wind-power") + 1])
+    # o2o_main builds the output root; repeat its rule here (same options) so the arm can find its run folder
+    root_parser = argparse.ArgumentParser(add_help=False)
+    root_parser.add_argument("--wind-power", type=float, default=None)
+    root_parser.add_argument("--tag", default=f"opt_kappa_{mode}")
+    root_args, _ = root_parser.parse_known_args()
+    wind = root_args.wind_power
     output_root = os.path.join(shared.ARTIFACT_ROOT,
-                               f"o2o_{shared.wind_tag(wind)}" if wind else "o2o", f"opt_kappa_{mode}")
+                               f"o2o_{shared.wind_tag(wind)}" if wind else "o2o", root_args.tag)
 
     def make_arm_with_root():
         arm = make_arm()

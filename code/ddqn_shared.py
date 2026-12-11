@@ -1,7 +1,7 @@
 """
 Shared Double DQN code used by every script in this project.
 
-Every script (pure online, dataset generation, pure offline, the three O2O arms) imports the
+Every script (pure online, dataset generation, pure offline, the O2O arms and the OPT variants) imports the
 pieces below, so all conditions share ONE backbone and differ only in their mechanism.
 This module has no main(); it is never run directly.
 

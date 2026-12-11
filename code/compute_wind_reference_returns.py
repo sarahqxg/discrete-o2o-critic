@@ -54,7 +54,7 @@ def main():
         calm = json.load(f)
     with open(os.path.join(shared.ARTIFACT_ROOT, "pure_online", ENV_NAME, "seed_0",
                            "summary.json")) as f:
-        expert_step = json.load(f)["steps_to_converge"]
+        expert_step = json.load(f)["final_env_step"]
     checkpoint = os.path.join(shared.ARTIFACT_ROOT, "pure_online", ENV_NAME, "seed_0", "checkpoints",
                               f"q_step_{expert_step:07d}.pt")
 

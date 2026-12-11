@@ -122,6 +122,7 @@ class OPTDynamicsWeightArm(OPTArm):
             losses = self.gap.train_step(self.offline_buffer.sample(shared.BATCH_SIZE),
                                          online_buffer.sample(shared.BATCH_SIZE))
             if step % 500 == 0:
+                # classifier pre-training rows: pretrain_step < 0, pretrain_loss_off = c_sas BCE, pretrain_loss_on = c_sa BCE
                 log.log({"online_step": shared.WARMUP_STEPS, "pretrain_step": -step,
                          "pretrain_loss_off": losses["cls_loss_sas"],
                          "pretrain_loss_on": losses["cls_loss_sa"], "pretrain_weight": float("nan")})
