@@ -30,7 +30,8 @@ data instead, so no per-dataset tuning is needed. Two modes (--kappa-mode):
 
 Everything else is OPT-style unchanged (warm-up, meta-adaptation pre-training with the frozen offline policy,
 50/50 batches, both critics trained, Q_on and Q_off TD next action = argmax of the mixed Q with the CURRENT κ).
-Before the first post-warm-up episode ends, κ = KAPPA_MIN (= OPT's starting value).
+Until the first episode that starts after pre-training ends, κ = KAPPA_MIN (= OPT's starting value); the
+episode in progress when pre-training ends is not used to update κ.
 
 Output: code/runs/o2o[_wind_<P>]/opt_kappa_<mode>/...   (eval.csv logs κ; kappa_log.csv logs κ per episode)
 
@@ -75,6 +76,7 @@ class OPTAdaptiveKappaArm(OPTArm):
         self.kappa = KAPPA_FIXED if mode == "fixed" else KAPPA_MIN
         self.kappa_min, self.kappa_max = KAPPA_MIN, KAPPA_MAX
         self.episode = []                      # (observation, action, reward) of the running episode
+        self.skip_episode = False              # True while an episode that began before pre-training ended runs
         self.e_off = self.e_on = None          # error mode
         self.history = []                      # bandit mode: (arm index, raw return) per episode
         self.arm_index = 0
@@ -91,7 +93,11 @@ class OPTAdaptiveKappaArm(OPTArm):
 
     # --- episode bookkeeping (hook called by run_o2o after every env step) ---------------------
     def observe_step(self, observation, action, reward, terminated, truncated, online_step):
-        if not self.pretrained:
+        done = terminated or truncated
+        if not self.pretrained or self.skip_episode:
+            # The episode running when pre-training ends began under the frozen offline policy, so it is not a
+            # complete episode under any κ: it is not used to update κ (bandit reward / error estimate).
+            self.skip_episode = not done          # skip until that episode ends
             return
         self.episode.append((np.asarray(observation, np.float32), int(action), float(reward)))
         if terminated or truncated:
