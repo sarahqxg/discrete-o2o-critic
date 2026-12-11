@@ -39,3 +39,7 @@ diary/
 
 # Run outputs (checkpoints, logs, datasets)
 code/runs/
+
+# Teacher demo scripts, kept local only
+code/baseline_ddqn.py
+code/baseline_ddqn 2.py
