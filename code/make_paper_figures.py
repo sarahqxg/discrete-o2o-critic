@@ -12,7 +12,7 @@ Outputs: code/runs/paper_figures/   (PDF figures, LaTeX tables, CSVs)
   fig_pure_online.pdf       Appendix E: pure online learning curves (calm LL / Acrobot, LL in wind 5/10/15/20)
   table_calm.tex / .csv     Table IV: calm mean return [95% CI], LL over 300k, Acrobot over the first 75k
   table_calm_acrobot_full.tex  Appendix C: Acrobot over the full 100k
-  table_rq1_early_drop.tex / .csv  Appendix C: RQ1 start return and early drop, LL / Acrobot calm, LL wind 15
+  table_rq1_early_drop.tex / .csv  Appendix C: RQ1 start return and early drop, LL / Acrobot calm, LL wind 5-20
 
 Statistics (CLAUDE.md §9): 5 seeds, 95% percentile bootstrap CI over seeds (10,000 resamples, rng seed 0);
 Welch t-tests with Holm-Bonferroni. RQ3 gains are paired by seed (variant seed s and OPT seed s start from the same
@@ -406,9 +406,10 @@ def calm_table(windows, filename, caption, label, envs=ENVS):
 # ======================================================================================
 # Same definitions as analyze_early_drop.py: start = eval return at online step 0 (the offline model);
 # early drop = start minus the lowest eval return in (0, budget/6]. Blocks: LunarLander calm, Acrobot calm,
-# LunarLander wind 15 on the three wind datasets. Welch NoWU vs WU on the early drop, Holm over the datasets of
-# each block (as in analyze_early_drop.py, but with the wind-15 block limited to WIND_DATASETS).
-RQ1_BLOCKS = [(0, "LunarLander-v3", DATASETS), (0, "Acrobot-v1", DATASETS), (15, "LunarLander-v3", WIND_DATASETS)]
+# LunarLander wind 5/10/15/20 on the three wind datasets. Welch NoWU vs WU on the early drop, Holm over the datasets
+# of each block (as in analyze_early_drop.py, which covers calm and wind 15 only).
+RQ1_BLOCKS = ([(0, "LunarLander-v3", DATASETS), (0, "Acrobot-v1", DATASETS)]
+              + [(wind, "LunarLander-v3", WIND_DATASETS) for wind in WIND_LEVELS if wind > 0])
 
 
 def fmt0(x):
