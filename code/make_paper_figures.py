@@ -12,6 +12,7 @@ Outputs: code/runs/paper_figures/   (PDF figures, LaTeX tables, CSVs)
   fig_pure_online.pdf       Appendix E: pure online learning curves (calm LL / Acrobot, LL in wind 5/10/15/20)
   table_calm.tex / .csv     Table IV: calm mean return [95% CI], LL over 300k, Acrobot over the first 75k
   table_calm_acrobot_full.tex  Appendix C: Acrobot over the full 100k
+  table_rq1_early_drop.tex / .csv  Appendix C: RQ1 start return and early drop, LL / Acrobot calm, LL wind 15
 
 Statistics (CLAUDE.md §9): 5 seeds, 95% percentile bootstrap CI over seeds (10,000 resamples, rng seed 0);
 Welch t-tests with Holm-Bonferroni. RQ3 gains are paired by seed (variant seed s and OPT seed s start from the same
@@ -401,6 +402,79 @@ def calm_table(windows, filename, caption, label, envs=ENVS):
 
 
 # ======================================================================================
+# SECTION 7b: RQ1 TABLE — START RETURN AND EARLY DROP
+# ======================================================================================
+# Same definitions as analyze_early_drop.py: start = eval return at online step 0 (the offline model);
+# early drop = start minus the lowest eval return in (0, budget/6]. Blocks: LunarLander calm, Acrobot calm,
+# LunarLander wind 15 on the three wind datasets. Welch NoWU vs WU on the early drop, Holm over the datasets of
+# each block (as in analyze_early_drop.py, but with the wind-15 block limited to WIND_DATASETS).
+RQ1_BLOCKS = [(0, "LunarLander-v3", DATASETS), (0, "Acrobot-v1", DATASETS), (15, "LunarLander-v3", WIND_DATASETS)]
+
+
+def fmt0(x):
+    """Round to an integer; avoid printing "-0" for small negative values."""
+    text = f"{x:.0f}"
+    return "0" if text == "-0" else text
+
+
+def start_and_early_drop(env, wind, arm, dataset, seed):
+    steps, returns = load_eval(eval_csv(arm, env, dataset, seed, wind))
+    early = returns[0] - returns[(steps > 0) & (steps <= BUDGET[env] // 6)].min()
+    return returns[0], early
+
+
+def rq1_table():
+    rows = []
+    for wind, env, datasets in RQ1_BLOCKS:
+        p_values = []
+        for dataset in datasets:
+            starts, drops = {}, {}
+            for arm in ARMS:
+                pairs = np.array([start_and_early_drop(env, wind, arm, dataset, s) for s in SEEDS])
+                starts[arm], drops[arm] = pairs[:, 0], pairs[:, 1]
+            p_values.append(stats.ttest_ind(drops["std_no_warmup"], drops["std_warmup"], equal_var=False).pvalue)
+            for arm in ARMS:
+                low, high = bootstrap_ci(drops[arm])
+                rows.append(dict(wind=wind, env=env, dataset=dataset, arm=arm, start=starts[arm].mean(),
+                                 early_drop=drops[arm].mean(), ci_low=low, ci_high=high))
+        for dataset, q in zip(datasets, holm(p_values)):
+            for row in rows:
+                if (row["wind"], row["env"], row["dataset"]) == (wind, env, dataset):
+                    row["p_holm_nowu_vs_wu"] = q
+    table = pd.DataFrame(rows)
+    table.to_csv(os.path.join(OUT, "table_rq1_early_drop.csv"), index=False)
+
+    lines = [r"\begin{table*}[!htbp]", r"\centering\footnotesize\setlength{\tabcolsep}{5pt}",
+             r"\caption{RQ1: start return (end of offline training) and early drop (start minus the lowest "
+             r"evaluation in the first sixth of the online phase; positive = the return fell), mean [95\% CI], "
+             r"5 seeds. $\dagger$: early drop of Std no-WU and Std + WU differs (Welch, Holm over the datasets "
+             r"of a block, $p<0.05$).}\label{tab:rq1}",
+             r"\begin{tabular}{llr" + "c" * len(ARMS) + "}", r"\toprule",
+             r"Setting & Dataset & Start & \multicolumn{4}{c}{Early drop} \\",
+             r"\cmidrule(lr){4-7}",
+             " & & & " + " & ".join(ARM_SHORT[a] for a in ARMS) + r" \\", r"\midrule"]
+    for b, (wind, env, datasets) in enumerate(RQ1_BLOCKS):
+        name = ENV_SHORT[env] + (" calm" if wind == 0 else f" wind {wind}")
+        for k, dataset in enumerate(datasets):
+            sub = table[(table.wind == wind) & (table.env == env) & (table.dataset == dataset)].set_index("arm")
+            cells = []
+            for arm in ARMS:
+                r = sub.loc[arm]
+                text = f"{fmt0(r.early_drop)} [{fmt0(r.ci_low)}, {fmt0(r.ci_high)}]"
+                if arm == "std_warmup" and r.p_holm_nowu_vs_wu < 0.05:
+                    text += r"$^\dagger$"
+                cells.append(text)
+            lines.append(f"{name if k == 0 else ''} & {dataset} & {sub.start.iloc[0]:.0f} & "
+                         + " & ".join(cells) + r" \\")
+        lines.append(r"\midrule" if b < len(RQ1_BLOCKS) - 1 else r"\bottomrule")
+    lines += [r"\end{tabular}", r"\end{table*}"]
+    with open(os.path.join(OUT, "table_rq1_early_drop.tex"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+    print("wrote", os.path.join(OUT, "table_rq1_early_drop.tex"))
+    return table
+
+
+# ======================================================================================
 # SECTION 8: MAIN
 # ======================================================================================
 
@@ -421,6 +495,7 @@ def main():
     calm_table(BUDGET, "table_calm_acrobot_full",
                r"As Table~\ref{tab:calm}, Acrobot over the full 100k steps.", "tab:calm_full",
                envs=[e for e in ENVS if e.startswith("Acrobot")])
+    rq1_table()
     if os.path.isdir(PAPER_FIG_DIR):
         for name in os.listdir(OUT):
             if name.endswith((".pdf", ".tex")):
