@@ -376,7 +376,7 @@ def calm_table(windows, filename, caption, label, envs=ENVS):
     table = pd.DataFrame(rows)
     table.to_csv(os.path.join(OUT, filename + ".csv"), index=False)
 
-    lines = [r"\begin{table*}[t]", r"\centering\footnotesize\setlength{\tabcolsep}{5pt}",
+    lines = [r"\begin{table}[H]", r"\centering\footnotesize\setlength{\tabcolsep}{5pt}",
              rf"\caption{{{caption}}}\label{{{label}}}",
              r"\begin{tabular}{ll" + "c" * len(ARMS) + "}", r"\toprule",
              "Env & Dataset & " + " & ".join(ARM_SHORT[a] for a in ARMS) + r" \\", r"\midrule"]
@@ -394,7 +394,7 @@ def calm_table(windows, filename, caption, label, envs=ENVS):
             env_cell = ENV_SHORT[env] if k == 0 else ""
             lines.append(f"{env_cell} & {dataset} & " + " & ".join(cells) + r" \\")
         lines.append(r"\midrule" if env != envs[-1] else r"\bottomrule")
-    lines += [r"\end{tabular}", r"\end{table*}"]
+    lines += [r"\end{tabular}", r"\end{table}"]
     with open(os.path.join(OUT, filename + ".tex"), "w") as f:
         f.write("\n".join(lines) + "\n")
     print("wrote", os.path.join(OUT, filename + ".tex"))
@@ -445,7 +445,7 @@ def rq1_table():
     table = pd.DataFrame(rows)
     table.to_csv(os.path.join(OUT, "table_rq1_early_drop.csv"), index=False)
 
-    lines = [r"\begin{table*}[!htbp]", r"\centering\footnotesize\setlength{\tabcolsep}{5pt}",
+    lines = [r"\begin{table}[H]", r"\centering\footnotesize\setlength{\tabcolsep}{5pt}",
              r"\caption{RQ1: start return (end of offline training) and early drop (start minus the lowest "
              r"evaluation in the first sixth of the online phase; positive = the return fell), mean [95\% CI], "
              r"5 seeds. $\dagger$: early drop of Std no-WU and Std + WU differs (Welch, Holm over the datasets "
@@ -468,7 +468,7 @@ def rq1_table():
             lines.append(f"{name if k == 0 else ''} & {dataset} & {sub.start.iloc[0]:.0f} & "
                          + " & ".join(cells) + r" \\")
         lines.append(r"\midrule" if b < len(RQ1_BLOCKS) - 1 else r"\bottomrule")
-    lines += [r"\end{tabular}", r"\end{table*}"]
+    lines += [r"\end{tabular}", r"\end{table}"]
     with open(os.path.join(OUT, "table_rq1_early_drop.tex"), "w") as f:
         f.write("\n".join(lines) + "\n")
     print("wrote", os.path.join(OUT, "table_rq1_early_drop.tex"))
